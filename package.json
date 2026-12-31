@@ -1,0 +1,1 @@
+{"name":"mmu-notice","private":true,"type":"module","scripts":{"build":"node build.js","update":"node update.js","test":"node test.js"}}
