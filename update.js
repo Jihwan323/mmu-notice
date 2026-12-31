@@ -14,10 +14,22 @@ const read=async path=>{
  if(!r.ok)throw Error('HTTP '+r.status)
  return r
 }
+const known=new Map(seed.map(x=>[x.n,x.id]))
+const misplaced=(rows,id)=>rows.some(x=>x.id!==id||(known.has(x.n)&&known.get(x.n)!==id))
+for(const id of boards){
+ const prior=data.boards[id]
+ if(!prior||misplaced(prior.rows,id)){
+  data.boards[id]={rows:seed.filter(x=>x.id===id),time:Date.parse('2026-12-31T11:00:00+09:00'),backup:true}
+ }
+}
+const previous=structuredClone(data.boards)
 let success=0
 const jobs=boards.map(id=>[id,async()=>{
- const html=await (await read('board/'+id)).text()
+ const suffix=id===301?'/1':''
+ const html=await (await read('board/'+id+suffix)).text()
  const rows=parse(html,id)
+ if(misplaced(rows,id))throw Error('Posts belong to another board')
+ if(rows.length&&rows[0].date<(previous[id].rows[0]?.date||''))throw Error('Source returned older results')
  if(!rows.length&&(!html.includes('등록된 게시물이 없습니다')||id!==305))throw Error('Cannot parse board')
  data.boards[id]={rows,time:Date.now()}
  console.log('board',id,rows.length)
@@ -44,7 +56,19 @@ async function run(){
   }
  }
 }
-await Promise.all([run(),run()])
+await run()
+const seen=new Map(),invalid=new Set()
+for(const id of boards)for(const row of data.boards[id].rows){
+ const other=seen.get(row.n)
+ if(other&&other!==id){
+  invalid.add(id);invalid.add(other)
+ }
+ seen.set(row.n,id)
+}
+for(const id of invalid){
+ console.warn('::warning::Repeated board entries, restoring '+id)
+ data.boards[id]={...previous[id],backup:true}
+}
 fs.mkdirSync('cache',{recursive:true})
 fs.writeFileSync(file,JSON.stringify(data))
 if(!success)console.warn('::warning::School site unavailable. Using last known data.')
